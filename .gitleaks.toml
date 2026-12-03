@@ -1,0 +1,43 @@
+# RORO standard gitleaks configuration (DEC-0002, tightened December 3, 2026).
+#
+# Keep the allow lists short. Anything allowed here is invisible to the scan in every file, in every future commit. A false alarm
+# belongs in .gitleaksignore instead, by exact fingerprint, with its reason. Earlier versions skipped any value containing
+# "test", "sample", "demo", "fake" or "example", and every .tpl and .env.example file: real credentials appear in all of those.
+
+title = "RORO gitleaks config"
+minVersion = "8.25.0"
+
+[extend]
+useDefault = true
+
+# Wallet keys, which the default rules mostly miss.
+[[rules]]
+id = "antelope-private-key"
+description = "Antelope (EOS, Vaulta) private key"
+regex = '''\b(PVT_(?:K1|R1|WA)_[1-9A-HJ-NP-Za-km-z]{40,60}|5[HJK][1-9A-HJ-NP-Za-km-z]{49})\b'''
+keywords = ["pvt_", "5h", "5j", "5k"]
+
+[[rules]]
+id = "evm-private-key"
+description = "Ethereum private key next to a name that says so"
+regex = '''(?i)(?:priv(?:ate)?[_-]?key|secret[_-]?key|deployer|signer|keeper|owner[_-]?key|wallet[_-]?key|\bpk)[\w"'`\s:=\[\],>-]{0,24}?\b(?:0x)?([0-9a-f]{64})\b'''
+keywords = ["priv", "secret", "deployer", "signer", "keeper", "owner", "wallet", "pk"]
+
+[[rules]]
+id = "seed-phrase"
+description = "Wallet seed phrase"
+regex = '''(?i)(?:mnemonic|seed[_ -]?phrase|recovery[_ -]?phrase)["'`\s:=]{1,8}((?:[a-z]{3,8}[ ]){11,23}[a-z]{3,8})\b'''
+keywords = ["mnemonic", "seed", "recovery"]
+
+# gitleaks' own defaults skip lock files and binary files. Nothing is added to that here.
+
+# Published, worthless keys, by exact value: the EOSIO development key, Anvil's and Hardhat's first three accounts, and their phrase.
+[[allowlists]]
+description = "Published development keys"
+regexes = [
+  '''^5KQwrPbwdL6PhXujxW37FSSQZ1JiwsST4cqQzDeyXtP79zkvFD3$''',
+  '''(?i)^(?:0x)?ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80$''',
+  '''(?i)^(?:0x)?59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d$''',
+  '''(?i)^(?:0x)?5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a$''',
+  '''^(?:test ){11}junk$''',
+]

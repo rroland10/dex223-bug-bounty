@@ -1,0 +1,59 @@
+name: gitleaks
+
+# RORO standard secret scan (DEC-0002). A pull request or a push to a long-lived branch: the commits it adds.
+# Weekly and on demand: the whole history, on every branch.
+on:
+  pull_request:
+  push:
+    branches: [main, master, testing, production]
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitleaks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+jobs:
+  scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" "$url"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+      # --redact is not optional: a scanner that prints the secret it found into a log has moved the secret, not contained it.
+      # False alarms go in .gitleaksignore by fingerprint, each with its reason, so the rules stay at full strength.
+      - name: Scan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          # --remerge-diff also reads what a merge commit changed by hand (conflict resolutions), which git log skips.
+          # A new branch or a rewritten one has no usable base: scan everything.
+          if git cat-file -e "${BASE:-none}^{commit}" 2>/dev/null; then range="$BASE..$HEAD"; else range="--all"; fi
+          # gitleaks exits 0 when its git log fails, so a scan that did not run would pass. Read the range first; a bad one stops here.
+          # shellcheck disable=SC2086
+          commits="$(git log --format=%h $range)"
+          echo "Commits to scan: $(printf '%s' "$commits" | grep -c . || true)"
+          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --redact --verbose --no-banner --log-opts="--remerge-diff $range" --exit-code 1
